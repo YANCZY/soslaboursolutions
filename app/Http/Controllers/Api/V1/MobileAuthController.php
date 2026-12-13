@@ -203,11 +203,14 @@ class MobileAuthController extends Controller
 
     private function userData(User $user): array
     {
+        $user->loadMissing('userType');
+
         return [
             'id' => $user->id,
             'first_name' => $user->first_name,
             'last_name' => $user->last_name,
             'email' => $user->email,
+            'user_type' => $user->userType?->user_type_name,
         ];
     }
 

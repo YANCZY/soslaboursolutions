@@ -131,7 +131,7 @@ const openPolicyModal = (tab: 'privacy' | 'terms' | 'security') => {
                             SOS Solutions
                         </div>
                         <div class="mt-3 text-lg font-medium text-cyan-50">
-                             Engineer
+                             Engineering
                         </div>
                     </div>
                     <div
