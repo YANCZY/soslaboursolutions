@@ -21,7 +21,7 @@ class PrepareAttendanceWorkplace
 
     public function handle(Request $request, Closure $next): Response
     {
-        $isCheckIn = $request->routeIs('attendance.check-in');
+        $isCheckIn = $request->routeIs('attendance.check-in', 'api.v1.mobile.attendance.check-in');
 
         $attendance = Attendance::query()
             ->with(['client', 'site'])

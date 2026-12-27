@@ -8,6 +8,12 @@ use App\Http\Middleware\Mobile\EnsureMobileAccess;
 use App\Http\Controllers\Api\V1\CompanyController;
 use App\Http\Controllers\Api\V1\SiteController;
 use App\Http\Controllers\Api\V1\UserController;
+use App\Http\Controllers\Api\V1\Mobile\AttendanceController as MobileAttendanceController;
+use App\Http\Controllers\Api\V1\Mobile\TravelAllowanceController as MobileTravelAllowanceController;
+use App\Http\Controllers\AttendanceController;
+use App\Http\Controllers\TravelAllowance\TravelAllowanceController;
+use App\Http\Middleware\Attendance\SerializeAttendanceActions;
+use App\Http\Middleware\PrepareAttendanceWorkplace;
 
 Route::get('/user', [MobileAuthController::class, 'me'])
     ->middleware(['auth:api', EnsureMobileAccess::class]);
@@ -15,6 +21,43 @@ Route::get('/user', [MobileAuthController::class, 'me'])
 Route::prefix('v1')
     ->name('api.v1.')
     ->group(function (): void {
+        Route::prefix('mobile/travel-allowance')->name('mobile.travel-allowance.')
+            ->middleware([
+                'auth:api', EnsureMobileAccess::class,
+                'user-type:Superadmin,SOS Admin,SOS Standard,Client Admin,Client Standard,Contractor',
+                'throttle:60,1',
+            ])->group(function (): void {
+                Route::get('options', [MobileTravelAllowanceController::class, 'options'])->name('options');
+                Route::get('/', [MobileTravelAllowanceController::class, 'index'])->name('index');
+                Route::post('/', [MobileTravelAllowanceController::class, 'store'])->name('store');
+                Route::post('submit-for-approval', [TravelAllowanceController::class, 'submitForApproval'])
+                    ->middleware('active-company:travel')->name('submit-for-approval');
+            });
+
+        Route::prefix('mobile/attendance')->name('mobile.attendance.')
+            ->middleware([
+                'auth:api', EnsureMobileAccess::class,
+                'user-type:Superadmin,SOS Admin,SOS Standard,Client Admin,Client Standard,Contractor',
+                'throttle:60,1',
+            ])->group(function (): void {
+                Route::get('state', [MobileAttendanceController::class, 'state'])->name('state');
+                Route::get('/', [MobileAttendanceController::class, 'index'])->name('index');
+                Route::post('check-in', [AttendanceController::class, 'checkIn'])
+                    ->middleware([PrepareAttendanceWorkplace::class, SerializeAttendanceActions::class, 'active-company:attendance'])->name('check-in');
+                Route::post('lunch/start', [AttendanceController::class, 'startLunch'])
+                    ->middleware([PrepareAttendanceWorkplace::class, SerializeAttendanceActions::class, 'active-company:attendance'])->name('lunch.start');
+                Route::post('lunch/end', [AttendanceController::class, 'endLunch'])
+                    ->middleware([PrepareAttendanceWorkplace::class, SerializeAttendanceActions::class, 'active-company:attendance'])->name('lunch.end');
+                Route::post('check-out', [AttendanceController::class, 'checkOut'])
+                    ->middleware([SerializeAttendanceActions::class, 'active-company:attendance'])->name('check-out');
+                Route::post('forgot-check-out', [AttendanceController::class, 'storeForgotCheckOut'])
+                    ->middleware([SerializeAttendanceActions::class, 'active-company:attendance'])->name('forgot-check-out');
+                Route::post('/', [AttendanceController::class, 'store'])
+                    ->middleware([SerializeAttendanceActions::class, 'active-company:attendance'])->name('store');
+                Route::post('submit-for-approval', [AttendanceController::class, 'submitForApproval'])
+                    ->middleware('active-company:attendance')->name('submit-for-approval');
+            });
+
         Route::prefix('mobile/auth')
         ->name('mobile.auth.')
         ->group(function (): void {
