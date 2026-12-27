@@ -107,6 +107,7 @@ const emit = defineEmits<{
 const editDialogOpen = ref(false);
 const deleteDialogOpen = ref(false);
 const submitApprovalDialogOpen = ref(false);
+const submittingApproval = ref(false);
 const exportDialogOpen = ref(false);
 const selectedRecord = ref<Attendance | null>(null);
 const selectedWeekRecords = ref<Attendance[]>([]);
@@ -124,6 +125,11 @@ const search = ref('');
 const rowsPerPage = ref('10');
 const currentPage = ref(1);
 const selectedAttendanceIds = ref<number[]>([]);
+const selectedBulkRecords = computed(() => props.attendanceRecords.filter((record) =>
+    selectedAttendanceIds.value.includes(record.id) && isSubmittable(record.approval_status),
+));
+const selectedApprovalDates = computed(() => [...new Set(selectedWeekRecords.value.map((record) => record.check_in_date))].sort());
+const selectedApprovalCompanies = computed(() => [...new Set(selectedWeekRecords.value.map((record) => record.client?.company_name ?? 'Unknown company'))].sort());
 
 const isAttendanceSelected = (attendanceId: number) => {
     return selectedAttendanceIds.value.includes(attendanceId);
@@ -233,33 +239,46 @@ const openSubmitApprovalDialog = (records: Attendance[]) => {
 };
 
 const submitGroupForApproval = async () => {
-    const response = await fetch('/attendance/submit-for-approval', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRF-TOKEN':
-                document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '',
-        },
-        body: JSON.stringify({
-            attendance_ids: selectedWeekRecords.value.map((record) => record.id),
-        }),
-    });
-
-    const data = await response.json().catch(() => null);
-
-    if (!response.ok) {
-        toast.error(data?.message ?? 'Unable to submit timesheet for approval.');
-
+    if (submittingApproval.value) {
         return;
     }
 
-    submitApprovalDialogOpen.value = false;
-    selectedWeekRecords.value = [];
-    toast.success('Timesheet has been sent for approval.');
-    emit('attendance-updated');
+    submittingApproval.value = true;
+
+    try {
+        const response = await fetch('/attendance/submit-for-approval', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-CSRF-TOKEN':
+                    document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '',
+            },
+            body: JSON.stringify({
+                attendance_ids: selectedWeekRecords.value.map((record) => record.id),
+            }),
+        });
+
+        const data = await response.json().catch(() => null);
+
+        if (!response.ok) {
+            toast.error(data?.message ?? 'Unable to submit attendance for approval.');
+
+            return;
+        }
+
+        submitApprovalDialogOpen.value = false;
+        selectedWeekRecords.value = [];
+        selectedAttendanceIds.value = [];
+        toast.success('Attendance has been sent for approval.');
+        emit('attendance-updated');
+    } catch {
+        toast.error('Unable to submit attendance for approval. Please try again.');
+    } finally {
+        submittingApproval.value = false;
+    }
 };
 
 const formatUserName = (user?: AttendanceUser | null) => {
@@ -824,6 +843,7 @@ const goToNextPage = () => {
 
 watch([search, rowsPerPage], () => {
     currentPage.value = 1;
+    selectedAttendanceIds.value = [];
 });
 
 
@@ -901,6 +921,15 @@ const visibleTableRowCount = computed(() => {
                             </TooltipContent>
                         </Tooltip>
                     </TooltipProvider>
+                    <Button
+                        v-if="selectedBulkRecords.length > 1"
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        @click="openSubmitApprovalDialog(selectedBulkRecords)"
+                    >
+                        Send For Approval as Bulk ({{ selectedBulkRecords.length }})
+                    </Button>
                 </div>
             </div>
 
@@ -1294,14 +1323,20 @@ colspan="11"
         <Dialog v-model:open="submitApprovalDialogOpen">
             <DialogContent class="w-full max-w-[calc(100%-2rem)] sm:max-w-md">
                 <DialogHeader>
-                    <DialogTitle>Send Timesheet For Approval</DialogTitle>
+                    <DialogTitle>Send {{ selectedWeekRecords.length > 1 ? 'Attendance Records' : 'Attendance Record' }} For Approval</DialogTitle>
                     <DialogDescription>
-                        Please make sure your timesheets are correct before sending them for approval.
+                        Submit {{ selectedWeekRecords.length }} selected {{ selectedWeekRecords.length === 1 ? 'record' : 'records' }} for approval?
+                        One email will be queued per company when email notifications are enabled.
                     </DialogDescription>
                 </DialogHeader>
 
+                <div class="max-h-40 overflow-y-auto rounded-md bg-muted/50 p-3 text-sm">
+                    <p><strong>Companies:</strong> {{ selectedApprovalCompanies.join(', ') }}</p>
+                    <p><strong>Selected dates:</strong> {{ selectedApprovalDates.map(formatDate).join(', ') }}</p>
+                </div>
+
                 <DialogFooter>
-                    <Button type="button" @click="submitGroupForApproval">
+                    <Button type="button" :disabled="submittingApproval" @click="submitGroupForApproval">
                         Confirm
                     </Button>
 

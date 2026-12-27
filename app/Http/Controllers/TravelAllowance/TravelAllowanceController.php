@@ -14,6 +14,8 @@ use App\Notifications\TravelAllowanceSubmittedForApprovalNotification;
 use App\Models\User;
 use App\Notifications\TravelAllowanceApprovalStatusNotification;
 use App\Services\UserLocationService;
+use App\Services\Approvals\ApprovalSubmissionEmailService;
+use Illuminate\Support\Facades\DB;
 
 class TravelAllowanceController extends Controller
 {
@@ -88,39 +90,45 @@ class TravelAllowanceController extends Controller
     public function submitForApproval(Request $request)
     {
         $validated = $request->validate([
-            'travel_allowance_ids' => ['required', 'array', 'min:1'],
-            'travel_allowance_ids.*' => ['integer', 'exists:travel_allowances,id'],
+            'travel_allowance_ids' => ['required', 'array', 'min:1', 'max:100'],
+            'travel_allowance_ids.*' => ['integer', 'distinct', 'exists:travel_allowances,id'],
         ]);
 
-        $records = TravelAllowance::query()
-            ->where('user_id', $request->user()->id)
-            ->whereIn('id', $validated['travel_allowance_ids'])
-            ->get();
+        $records = DB::transaction(function () use ($request, $validated) {
+            $records = TravelAllowance::query()
+                ->where('user_id', $request->user()->id)
+                ->whereIn('id', $validated['travel_allowance_ids'])
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
 
-        if ($records->count() !== count($validated['travel_allowance_ids'])) {
-            abort(403, 'One or more travel allowance records are invalid.');
-        }
-
-        foreach ($records as $record) {
-            if ($record->approval_status === 'pending') {
-                abort(422, 'One or more travel allowance records are already pending approval.');
+            if ($records->count() !== count($validated['travel_allowance_ids'])) {
+                abort(403, 'One or more travel allowance records are invalid.');
             }
 
-            if ($record->approval_status === 'approved') {
-                abort(422, 'One or more travel allowance records have already been approved.');
+            foreach ($records as $record) {
+                if ($record->approval_status === 'pending') {
+                    abort(422, 'One or more travel allowance records are already pending approval.');
+                }
+
+                if ($record->approval_status === 'approved') {
+                    abort(422, 'One or more travel allowance records have already been approved.');
+                }
+
+                if ($record->approval_status === 'rejected') {
+                    abort(422, 'One or more travel allowance records have already been rejected.');
+                }
             }
 
-            if ($record->approval_status === 'rejected') {
-                abort(422, 'One or more travel allowance records have already been rejected.');
-            }
-        }
+            TravelAllowance::query()
+                ->whereIn('id', $records->pluck('id'))
+                ->update([
+                    'approval_status' => 'pending',
+                    'submitted_for_approval_at' => now(),
+                ]);
 
-        TravelAllowance::query()
-            ->whereIn('id', $records->pluck('id'))
-            ->update([
-                'approval_status' => 'pending',
-                'submitted_for_approval_at' => now(),
-            ]);
+            return $records;
+        });
 
         $submittedBy = trim(
             collect([
@@ -145,6 +153,8 @@ class TravelAllowanceController extends Controller
         foreach ($approvers as $approver) {
             $approver->notify($notification);
         }
+
+        app(ApprovalSubmissionEmailService::class)->queue('travel-allowance', $records, $request->user());
 
         return response()->json([
             'message' => 'Travel allowance submitted for approval successfully.',

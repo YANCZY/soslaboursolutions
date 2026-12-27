@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\Settings\CompanySettingsController;
 use App\Http\Controllers\Admin\Settings\EmployeeSettingsController;
 use App\Http\Controllers\Settings\ProfileImageController;
 use App\Http\Controllers\Settings\ProfileDocumentController;
+use App\Http\Controllers\Settings\ApprovalNotificationSettingController;
 
 
 
@@ -73,6 +74,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         // ROUTE SUPERADMIN & SOS ADMIN
         Route::middleware(['user-type:Superadmin,SOS Admin'])->group(function () {
+            Route::get('settings/notifications', [ApprovalNotificationSettingController::class, 'edit'])
+                ->name('settings.notifications.edit');
+            Route::put('settings/notifications', [ApprovalNotificationSettingController::class, 'update'])
+                ->name('settings.notifications.update');
+
             Route::get('settings/users', [UserSettingsController::class, 'index'])
                 ->name('settings.users.index');
 

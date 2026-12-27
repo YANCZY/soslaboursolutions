@@ -15,6 +15,8 @@ use App\Notifications\TimesheetSubmittedForApprovalNotification;
 use App\Notifications\AttendanceApprovalStatusNotification;
 use App\Services\UserLocationService;
 use App\Services\AttendanceGeofence;
+use App\Services\Approvals\ApprovalSubmissionEmailService;
+use Illuminate\Support\Facades\DB;
 
 class AttendanceController extends Controller
 {
@@ -386,43 +388,49 @@ class AttendanceController extends Controller
     public function submitForApproval(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'attendance_ids' => ['required', 'array', 'min:1'],
-            'attendance_ids.*' => ['integer', 'exists:attendance,id'],
+            'attendance_ids' => ['required', 'array', 'min:1', 'max:100'],
+            'attendance_ids.*' => ['integer', 'distinct', 'exists:attendance,id'],
         ]);
 
-        $records = Attendance::query()
-            ->where('employee_id', $request->user()->id)
-            ->whereIn('id', $validated['attendance_ids'])
-            ->get();
+        $records = DB::transaction(function () use ($request, $validated) {
+            $records = Attendance::query()
+                ->where('employee_id', $request->user()->id)
+                ->whereIn('id', $validated['attendance_ids'])
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
 
-        if ($records->count() !== count($validated['attendance_ids'])) {
-            abort(403, 'One or more attendance records are invalid.');
-        }
-
-        foreach ($records as $record) {
-            if (! $record->check_out_time) {
-                abort(422, 'Only checked out attendance records can be submitted for approval.');
+            if ($records->count() !== count($validated['attendance_ids'])) {
+                abort(403, 'One or more attendance records are invalid.');
             }
 
-            if ($record->approval_status === 'pending') {
-                abort(422, 'One or more attendance records are already pending approval.');
+            foreach ($records as $record) {
+                if (! $record->check_out_time) {
+                    abort(422, 'Only checked out attendance records can be submitted for approval.');
+                }
+
+                if ($record->approval_status === 'pending') {
+                    abort(422, 'One or more attendance records are already pending approval.');
+                }
+
+                if ($record->approval_status === 'approved') {
+                    abort(422, 'One or more attendance records have already been approved.');
+                }
+
+                if ($record->approval_status === 'rejected') {
+                    abort(422, 'One or more attendance records have already been rejected.');
+                }
             }
 
-            if ($record->approval_status === 'approved') {
-                abort(422, 'One or more attendance records have already been approved.');
-            }
+            Attendance::query()
+                ->whereIn('id', $records->pluck('id'))
+                ->update([
+                    'approval_status' => 'pending',
+                    'submitted_for_approval_at' => now(),
+                ]);
 
-            if ($record->approval_status === 'rejected') {
-                abort(422, 'One or more attendance records have already been rejected.');
-            }
-        }
-
-        Attendance::query()
-            ->whereIn('id', $records->pluck('id'))
-            ->update([
-                'approval_status' => 'pending',
-                'submitted_for_approval_at' => now(),
-            ]);
+            return $records;
+        });
 
         $submittedBy = trim(
             collect([
@@ -450,6 +458,8 @@ class AttendanceController extends Controller
         foreach ($approvers as $approver) {
             $approver->notify($notification);
         }
+
+        app(ApprovalSubmissionEmailService::class)->queue('attendance', $records, $request->user());
 
         return response()->json([
             'message' => 'Attendance submitted for approval successfully.',
@@ -654,18 +664,20 @@ class AttendanceController extends Controller
 
     private function formatWeekLabelFromAttendance($records): string
     {
-        $firstRecord = $records->sortBy('check_in_date')->first();
+        $dates = $records->pluck('check_in_date')->filter()
+            ->map(fn ($date) => Carbon::parse($date)->toDateString())
+            ->unique()->sort()->values();
 
-        if (! $firstRecord || ! $firstRecord->check_in_date) {
-            return now()->startOfWeek(Carbon::MONDAY)->format('M d')
-                . ' - '
-                . now()->endOfWeek(Carbon::SUNDAY)->format('M d Y');
+        if ($dates->isEmpty()) {
+            return '-';
         }
 
-        $weekStart = Carbon::parse($firstRecord->check_in_date)->startOfWeek(Carbon::MONDAY);
-        $weekEnd = Carbon::parse($firstRecord->check_in_date)->endOfWeek(Carbon::SUNDAY);
+        $first = Carbon::parse($dates->first())->format('d M Y');
+        $last = Carbon::parse($dates->last())->format('d M Y');
 
-        return $weekStart->format('M d') . ' - ' . $weekEnd->format('M d Y');
+        return $first === $last
+            ? $first
+            : "{$first} to {$last} ({$dates->count()} selected dates)";
     }
 
     /**
