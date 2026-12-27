@@ -6,6 +6,14 @@ import ExportPdfDialog from '@/components/ExportPdfDialog.vue';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
@@ -64,8 +72,16 @@ const rowsPerPage = ref('15');
 const currentPage = ref(1);
 const search = ref('');
 const exportDialogOpen = ref(false);
+const submitApprovalDialogOpen = ref(false);
+const submittingApproval = ref(false);
+const selectedSubmissionRecords = ref<TravelAllowance[]>([]);
 
 const selectedTravelAllowanceIds = ref<number[]>([]);
+const selectedBulkRecords = computed(() => props.travelAllowances.filter((allowance) =>
+    selectedTravelAllowanceIds.value.includes(allowance.id) && isSubmittable(allowance.approval_status),
+));
+const selectedSubmissionDates = computed(() => [...new Set(selectedSubmissionRecords.value.map((record) => record.date))].sort());
+const selectedSubmissionCompanies = computed(() => [...new Set(selectedSubmissionRecords.value.map((record) => record.company))].sort());
 
 
 const formatCurrency = (value: number) => {
@@ -320,40 +336,60 @@ const hasSelectedGroupRecords = (records: TravelAllowance[]) => {
     return selectedGroupRecords(records).length > 0;
 };
 
-const submitGroupForApproval = async (records: TravelAllowance[]) => {
+const submitGroupForApproval = (records: TravelAllowance[]) => {
     const recordsToSubmit = selectedGroupRecords(records);
 
     if (recordsToSubmit.length === 0) {
-        alert('Please select at least one travel allowance record to submit.');
+        toast.error('Please select at least one travel allowance record to submit.');
 
         return;
     }
 
-    const response = await fetch('/travel-allowance/submit-for-approval', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRF-TOKEN':
-                document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '',
-        },
-        body: JSON.stringify({
-            travel_allowance_ids: recordsToSubmit.map((record) => record.id),
-        }),
-    });
-
-    const data = await response.json().catch(() => null);
-
-    if (!response.ok) {
-        alert(data?.message ?? 'Unable to submit travel allowance for approval.');
-
-        return;
-    }
-
-    window.location.reload();
+    selectedSubmissionRecords.value = recordsToSubmit;
+    submitApprovalDialogOpen.value = true;
 };
+
+const confirmSubmitForApproval = async () => {
+    if (submittingApproval.value) {
+        return;
+    }
+
+    submittingApproval.value = true;
+
+    try {
+        const response = await fetch('/travel-allowance/submit-for-approval', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-CSRF-TOKEN':
+                    document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '',
+            },
+            body: JSON.stringify({
+                travel_allowance_ids: selectedSubmissionRecords.value.map((record) => record.id),
+            }),
+        });
+
+        const data = await response.json().catch(() => null);
+
+        if (!response.ok) {
+            toast.error(data?.message ?? 'Unable to submit travel allowance for approval.');
+
+            return;
+        }
+
+        submitApprovalDialogOpen.value = false;
+        selectedTravelAllowanceIds.value = [];
+        window.location.reload();
+    } catch {
+        toast.error('Unable to submit travel allowance for approval. Please try again.');
+    } finally {
+        submittingApproval.value = false;
+    }
+};
+
 const groupedTravelAllowances = computed(() => {
     const groups = new Map<
         string,
@@ -412,7 +448,6 @@ const paginationItems = computed<PaginationItem[]>(() => {
 const goToPage = (item: PaginationItem) => {
     if (!item.disabled) {
         currentPage.value = item.page;
-        selectedTravelAllowanceIds.value = [];
     }
 };
 
@@ -440,6 +475,14 @@ watch([rowsPerPage, search], () => {
                 <Button type="button" class="gap-2" @click="emit('add')">
                     <Plus class="size-4" />
                     Add Allowance
+                </Button>
+                <Button
+                    v-if="selectedBulkRecords.length > 1"
+                    type="button"
+                    variant="outline"
+                    @click="submitGroupForApproval(selectedBulkRecords)"
+                >
+                    Send For Approval as Bulk ({{ selectedBulkRecords.length }})
                 </Button>
 
                 <DropdownMenu>
@@ -655,5 +698,24 @@ watch([rowsPerPage, search], () => {
             description="Select the travel allowance date range you want to include in the report."
             @export="exportTravelAllowanceAsPdf"
         />
+        <Dialog v-model:open="submitApprovalDialogOpen">
+            <DialogContent class="w-full max-w-[calc(100%-2rem)] sm:max-w-md">
+                <DialogHeader>
+                    <DialogTitle>Send Travel Allowance For Approval</DialogTitle>
+                    <DialogDescription>
+                        Submit {{ selectedSubmissionRecords.length }} selected {{ selectedSubmissionRecords.length === 1 ? 'record' : 'records' }}?
+                        One email will be queued per company when email notifications are enabled.
+                    </DialogDescription>
+                </DialogHeader>
+                <div class="max-h-40 overflow-y-auto rounded-md bg-muted/50 p-3 text-sm">
+                    <p><strong>Companies:</strong> {{ selectedSubmissionCompanies.join(', ') }}</p>
+                    <p><strong>Selected dates:</strong> {{ selectedSubmissionDates.map(formatDate).join(', ') }}</p>
+                </div>
+                <DialogFooter>
+                    <Button type="button" variant="outline" @click="submitApprovalDialogOpen = false">Cancel</Button>
+                    <Button type="button" :disabled="submittingApproval" @click="confirmSubmitForApproval">Confirm</Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     </div>
 </template>

@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\V1\SiteController;
 use App\Http\Controllers\Api\V1\UserController;
 use App\Http\Controllers\Api\V1\Mobile\AttendanceController as MobileAttendanceController;
 use App\Http\Controllers\Api\V1\Mobile\TravelAllowanceController as MobileTravelAllowanceController;
+use App\Http\Controllers\Api\V1\Mobile\ForApprovalController as MobileForApprovalController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\TravelAllowance\TravelAllowanceController;
 use App\Http\Middleware\Attendance\SerializeAttendanceActions;
@@ -21,6 +22,23 @@ Route::get('/user', [MobileAuthController::class, 'me'])
 Route::prefix('v1')
     ->name('api.v1.')
     ->group(function (): void {
+        Route::prefix('mobile/for-approvals')->name('mobile.for-approvals.')
+            ->middleware([
+                'auth:api', EnsureMobileAccess::class,
+                'user-type:Superadmin,SOS Admin,Client Admin',
+                'throttle:60,1',
+            ])->group(function (): void {
+                Route::get('/', [MobileForApprovalController::class, 'index'])->name('index');
+                Route::patch('attendance/{attendance}/approve', [AttendanceController::class, 'approve'])
+                    ->middleware('active-company:attendance')->name('attendance.approve');
+                Route::patch('attendance/{attendance}/reject', [AttendanceController::class, 'reject'])
+                    ->middleware('active-company:attendance')->name('attendance.reject');
+                Route::patch('travel-allowance/{travelAllowance}/approve', [TravelAllowanceController::class, 'approve'])
+                    ->middleware('active-company:travel')->name('travel-allowance.approve');
+                Route::patch('travel-allowance/{travelAllowance}/reject', [TravelAllowanceController::class, 'reject'])
+                    ->middleware('active-company:travel')->name('travel-allowance.reject');
+            });
+
         Route::prefix('mobile/travel-allowance')->name('mobile.travel-allowance.')
             ->middleware([
                 'auth:api', EnsureMobileAccess::class,
