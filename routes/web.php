@@ -57,6 +57,7 @@ Route::middleware([
     Route::post('attendance/check-in', [AttendanceController::class, 'checkIn'])
     ->middleware([
         \App\Http\Middleware\PrepareAttendanceWorkplace::class,
+        \App\Http\Middleware\Attendance\SerializeAttendanceActions::class,
         'active-company:attendance',
     ])
     ->name('attendance.check-in');
@@ -64,6 +65,7 @@ Route::middleware([
     Route::post('attendance/lunch/start', [AttendanceController::class, 'startLunch'])
         ->middleware([
             \App\Http\Middleware\PrepareAttendanceWorkplace::class,
+            \App\Http\Middleware\Attendance\SerializeAttendanceActions::class,
             'active-company:attendance',
         ])
         ->name('attendance.lunch.start');
@@ -71,16 +73,17 @@ Route::middleware([
     Route::post('attendance/lunch/end', [AttendanceController::class, 'endLunch'])
         ->middleware([
             \App\Http\Middleware\PrepareAttendanceWorkplace::class,
+            \App\Http\Middleware\Attendance\SerializeAttendanceActions::class,
             'active-company:attendance',
         ])
         ->name('attendance.lunch.end');
 
 
     Route::post('attendance/check-out', [AttendanceController::class, 'checkOut'])
-        ->middleware('active-company:attendance')
+        ->middleware([\App\Http\Middleware\Attendance\SerializeAttendanceActions::class, 'active-company:attendance'])
         ->name('attendance.check-out');
     Route::post('attendance/forgot-check-out', [AttendanceController::class, 'storeForgotCheckOut'])
-        ->middleware('active-company:attendance')
+        ->middleware([\App\Http\Middleware\Attendance\SerializeAttendanceActions::class, 'active-company:attendance'])
         ->name('attendance.forgot-check-out');
     Route::put('attendance/{attendance}', [AttendanceController::class, 'updateAttendance'])
         ->middleware('active-company:attendance')

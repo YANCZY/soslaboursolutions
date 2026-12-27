@@ -80,7 +80,7 @@ class EnsureCompanyIsActive
         if ($mode === 'attendance') {
             $record = $request->route('attendance');
 
-            if (! $record && $request->routeIs('attendance.forgot-check-out')) {
+            if (! $record && $request->routeIs('attendance.forgot-check-out', 'api.v1.mobile.attendance.forgot-check-out')) {
                 $record = Attendance::query()
                     ->where('employee_id', $request->user()->id)
                     ->find($request->input('attendance_id'));
@@ -88,6 +88,7 @@ class EnsureCompanyIsActive
 
             if (! $record && $request->routeIs(
                 'attendance.check-in', 'attendance.lunch.*', 'attendance.check-out',
+                'api.v1.mobile.attendance.check-in', 'api.v1.mobile.attendance.lunch.*', 'api.v1.mobile.attendance.check-out',
             )) {
                 $record = Attendance::query()
                     ->where('employee_id', $request->user()->id)
@@ -102,7 +103,7 @@ class EnsureCompanyIsActive
                 $this->addRecord($record->client_id, $add);
             }
 
-            if ($request->routeIs('attendance.submit-for-approval') && is_array($request->input('attendance_ids'))) {
+            if ($request->routeIs('attendance.submit-for-approval', 'api.v1.mobile.attendance.submit-for-approval') && is_array($request->input('attendance_ids'))) {
                 foreach (Attendance::query()
                     ->where('employee_id', $request->user()->id)
                     ->whereIn('id', $request->input('attendance_ids'))
@@ -117,7 +118,7 @@ class EnsureCompanyIsActive
                 $this->addRecord($record->client_id, $add);
             }
 
-            if ($request->routeIs('travel-allowance.submit-for-approval') && is_array($request->input('travel_allowance_ids'))) {
+            if ($request->routeIs('travel-allowance.submit-for-approval', 'api.v1.mobile.travel-allowance.submit-for-approval') && is_array($request->input('travel_allowance_ids'))) {
                 foreach (TravelAllowance::query()
                     ->where('user_id', $request->user()->id)
                     ->whereIn('id', $request->input('travel_allowance_ids'))
